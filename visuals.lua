@@ -2,7 +2,8 @@ local module = {
     rconnection = {
         playeraddedcons = {};
         playerremovingcons = {};
-        charaddedcons = {}
+        charaddedcons = {};
+        charremovingcons = {};
 
     }; -- nil | RBXScriptConnection
     settings = {
@@ -34,62 +35,114 @@ local Players = game:GetService("Players");
 local LocalPlayer = Players.LocalPlayer;
 
 local c_Cache = {
-    bha = {};
     hl = {};
 };
 
-function applyProps(inst, props)
+local c_Players = {}; -- key : Player -> { char, cons, bha = { part -> BoxHandleAdornment } }
+
+local function applyProps(inst, props)
     for prop, val in props do
-        if tostring(prop) == "enabled" then continue; end;
-        inst[prop] = val;
-    end;
-end;
-
-function doBHA(char)
-    for _, inst in char:GetChildren() do
-        if inst:IsA("BasePart") and module.allowedparts[inst.Name] then
-            if inst:FindFirstChild("bha_cham") then continue; end;
-            local bhaInst = Instance.new("BoxHandleAdornment");
-            bhaInst.Name = "bha_cham";
-            applyProps(bhaInst, module.settings.bha);
-            bhaInst.Adornee = inst;
-            bhaInst.Size = inst.Size + Vector3.new(0.01, 0.01, 0.01);
-            bhaInst.Parent = inst;
-            table.insert(c_Cache.bha, bhaInst);
+        if prop == "enabled" then continue; end;
+        if inst[prop] ~= val then
+            inst[prop] = val;
         end;
     end;
 end;
 
-function doHL(char)
+local function addBHA(data, part)
+    if data.bha[part] then return; end;
+
+    local old = part:FindFirstChild("bha_cham");
+    if old then old:Destroy(); end;
+
+    local bhaInst = Instance.new("BoxHandleAdornment");
+    bhaInst.Name = "bha_cham";
+    applyProps(bhaInst, module.settings.bha);
+    bhaInst.Adornee = part;
+    bhaInst.Size = part.Size + Vector3.new(0.01, 0.01, 0.01);
+    bhaInst.Parent = part;
+    data.bha[part] = bhaInst;
+end;
+
+local function removeBHA(data, part)
+    local inst = data.bha[part];
+    if inst then
+        data.bha[part] = nil;
+        inst:Destroy();
+    end;
+end;
+
+local function checkInst(data, inst)
+    if not module.settings.bha.enabled then return; end;
+    if inst:IsA("BasePart") and allowed[inst.Name] then
+        addBHA(data, inst);
+    end;
+end;
+
+local function scanChar(data)
+    for _, inst in data.char:GetDescendants() do
+        checkInst(data, inst);
+    end;
+end;
+
+local function clearBHA(data)
+    for part, inst in data.bha do
+        inst:Destroy();
+    end;
+    table.clear(data.bha);
+end;
+
+local function detach(plr)
+    local data = c_Players[plr];
+    if not data then return; end;
+
+    c_Players[plr] = nil;
+    for _, con in data.cons do
+        con:Disconnect();
+    end;
+    clearBHA(data);
+end;
+
+local function attach(plr, char)
+    detach(plr);
+    if not char then return; end;
+
+    local data = { char = char; cons = {}; bha = {}; };
+    c_Players[plr] = data;
+
+    table.insert(data.cons, char.DescendantAdded:Connect(function(inst)
+        checkInst(data, inst);
+    end));
+    table.insert(data.cons, char.DescendantRemoving:Connect(function(inst)
+        removeBHA(data, inst);
+    end));
+
+    scanChar(data);
+end;
+
+local function doHL(char)
 
 end;
 
-function updateBHA()
-    for i = #c_Cache.bha, 1, -1 do
-        if not c_Cache.bha[i].Parent then
-            table.remove(c_Cache.bha, i);
-        end;
-    end;
-
+local function updateBHA()
     if not module.settings.bha.enabled then
         module.clear("bha");
         return;
     end;
 
-    if #c_Cache.bha == 0 then
-        for _, plr in Players:GetPlayers() do
-            if plr ~= LocalPlayer and plr.Character then
-                doBHA(plr.Character);
+    for plr, data in c_Players do
+        scanChar(data);
+        for part, inst in data.bha do
+            if inst.Parent then
+                applyProps(inst, module.settings.bha);
+            else
+                data.bha[part] = nil;
             end;
-        end;
-    else
-        for _, inst in c_Cache.bha do
-            applyProps(inst, module.settings.bha);
         end;
     end;
 end;
 
-function updateHL()
+local function updateHL()
     if not module.settings.hl.enabled then
         module.clear("hl");
         return;
@@ -110,51 +163,50 @@ function module.update(kind: nil | "bha" | "hl")
 end;
 
 function module.clear(kind: "bha" | "hl")
+    if kind == "bha" then
+        for _, data in c_Players do
+            clearBHA(data);
+        end;
+        return;
+    end;
+
     for _, v in c_Cache[kind] do
         v:Destroy();
     end;
     table.clear(c_Cache[kind]);
 end;
 
-function hookPlayer(plr)
+local function hookPlayer(plr)
     if plr == LocalPlayer then return; end;
 
-    local function onChar(modl)
-        task.defer(function()
-            task.wait(1)
-            if module.settings.bha.enabled then
-                doBHA(modl);
-            end;
-            if module.settings.hl.enabled then
-                doHL(modl);
-            end;
-        end);
-    end;
-
-    local plr_charadded = plr.CharacterAdded:Connect(onChar);
-    module.rconnection.charaddedcons[plr.Name] = plr_charadded;
+    module.rconnection.charaddedcons[plr.Name] = plr.CharacterAdded:Connect(function(char)
+        attach(plr, char);
+    end);
+    module.rconnection.charremovingcons[plr.Name] = plr.CharacterRemoving:Connect(function()
+        detach(plr);
+    end);
 
     if plr.Character then
-        if module.settings.bha.enabled then
-            doBHA(plr.Character);
-        end;
-        if module.settings.hl.enabled then
-            doHL(plr.Character);
+        attach(plr, plr.Character);
+    end;
+end;
+
+local function unhookPlayer(plr)
+    for _, key in { "charaddedcons", "charremovingcons" } do
+        local con = module.rconnection[key][plr.Name];
+        if con then
+            con:Disconnect();
+            module.rconnection[key][plr.Name] = nil;
         end;
     end;
+    detach(plr);
 end;
 
 do
     for _, plr in Players:GetPlayers() do
         hookPlayer(plr);
     end;
-    module.rconnection.playerremovingcons[1] = Players.PlayerRemoving:Connect(function(plr, rsn)
-        local con = module.rconnection.charaddedcons[plr.Name];
-        if con then
-            con:Disconnect();
-            module.rconnection.charaddedcons[plr.Name] = nil;
-        end;
-    end);
+    module.rconnection.playerremovingcons[1] = Players.PlayerRemoving:Connect(unhookPlayer);
     module.rconnection.playeraddedcons[1] = Players.PlayerAdded:Connect(hookPlayer);
 end
 
