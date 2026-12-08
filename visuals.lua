@@ -1,25 +1,96 @@
+--!strict
+
+export type adornSettings = {
+    enabled: boolean,
+    Color3: Color3,
+    Transparency: number,
+    AlwaysOnTop: boolean,
+    Shading: Enum.AdornShading,
+    padding: number,
+    distance: number,
+};
+
+export type backtrackSettings = {
+    enabled: boolean,
+    Color3: Color3,
+    Transparency: number,
+    AlwaysOnTop: boolean,
+    Shading: Enum.AdornShading,
+    padding: number,
+    distance: number,
+    tick: number,
+    maxOffset: number,
+    minOffset: number,
+};
+
+export type highlightSettings = {
+    enabled: boolean,
+    FillColor: Color3,
+    FillTransparency: number,
+    OutlineColor: Color3,
+    OutlineTransparency: number,
+    DepthMode: Enum.HighlightDepthMode,
+    distance: number,
+};
+
+export type chamKind = "bha" | "backtrack" | "hl";
+
+type entityData = {
+    char: Model,
+    root: BasePart?,
+    cons: { RBXScriptConnection },
+    bha: { [BasePart]: BoxHandleAdornment },
+    backtrack: { [BasePart]: BoxHandleAdornment },
+    hl: Highlight?,
+    offset: Vector3,
+    rewound: boolean,
+};
+
+type connectionBag = { [any]: RBXScriptConnection };
+
 local module = {
     rconnection = {
-        playeraddedcons = {};
-        playerremovingcons = {};
-        charaddedcons = {};
-        charremovingcons = {};
+        playeraddedcons = {} :: connectionBag;
+        playerremovingcons = {} :: connectionBag;
+        charaddedcons = {} :: connectionBag;
+        charremovingcons = {} :: connectionBag;
 
-    }; -- nil | RBXScriptConnection
+    };
     settings = {
         bha = {
             enabled = false;
             Color3 = Color3.new(1, 1, 1);
             Transparency = 0;
             AlwaysOnTop = true;
-        }; -- key prop -> value;
+            Shading = Enum.AdornShading.XRayShaded;
+            padding = 0.01;
+            distance = 500;
+        } :: adornSettings;
+        backtrack = {
+            enabled = false;
+            Color3 = Color3.fromRGB(255, 126, 192);
+            Transparency = 0.35;
+            AlwaysOnTop = true;
+            Shading = Enum.AdornShading.XRayShaded;
+            padding = 0.01;
+            distance = 500;
+            tick = 0.2;
+            maxOffset = 7;
+            minOffset = 0.01;
+        } :: backtrackSettings;
         hl = {
             enabled = false;
-        }; -- key prop -> value;
+            FillColor = Color3.fromRGB(126, 192, 255);
+            FillTransparency = 0.65;
+            OutlineColor = Color3.new(1, 1, 1);
+            OutlineTransparency = 0;
+            DepthMode = Enum.HighlightDepthMode.AlwaysOnTop;
+            distance = 500;
+        } :: highlightSettings;
     };
 };
 
-local allowed = {}
+local allowed: { [string]: boolean } = {}
 for _, n in {
     "Head", "Left Arm", "Left Leg", "Right Arm", "Right Leg", "Torso",
     "UpperTorso", "LowerTorso",
@@ -32,182 +103,381 @@ for _, n in {
 end
 module.allowedparts = allowed;
 local Players = game:GetService("Players");
-local LocalPlayer = Players.LocalPlayer;
+local LocalPlayer = Players.LocalPlayer :: Player;
+local Entities = workspace:WaitForChild("Players") :: Instance;
 
 local c_Cache = {
-    hl = {};
+    hl = {} :: { [any]: Instance };
 };
 
-local c_Players = {}; -- key : Player -> { char, cons, bha = { part -> BoxHandleAdornment } }
+local c_Players: { [string]: entityData } = {};
 
-local function applyProps(inst, props)
+local c_Applied: { [string]: boolean } = {
+    bha = false;
+    backtrack = false;
+    hl = false;
+};
+
+local notProps: { [string]: boolean } = {
+    enabled = true;
+    padding = true;
+    distance = true;
+    tick = true;
+    maxOffset = true;
+    minOffset = true;
+};
+
+do
+    local probe = Instance.new("BoxHandleAdornment");
+    local ok = pcall(function()
+        probe.Shading = Enum.AdornShading.XRayShaded;
+    end);
+    probe:Destroy();
+
+    if not ok then
+        notProps.Shading = true;
+    end;
+end;
+
+module.shadingSupported = not notProps.Shading;
+
+local adornNames: { [string]: string } = {
+    bha = "bha_cham";
+    backtrack = "bt_cham";
+    hl = "hl_cham";
+};
+
+local function applyProps(inst: Instance, props: { [string]: any })
     for prop, val in props do
-        if prop == "enabled" then continue; end;
-        if inst[prop] ~= val then
-            inst[prop] = val;
+        if notProps[prop] then continue; end;
+        if (inst :: any)[prop] ~= val then
+            (inst :: any)[prop] = val;
         end;
     end;
 end;
 
-local function addBHA(data, part)
-    if data.bha[part] then return; end;
+local function addAdorn(data: entityData, kind: chamKind, part: BasePart)
+    local store = (data :: any)[kind] :: { [BasePart]: BoxHandleAdornment };
+    if store[part] then return; end;
 
-    local old = part:FindFirstChild("bha_cham");
+    local name = adornNames[kind];
+    local old = part:FindFirstChild(name);
     if old then old:Destroy(); end;
 
+    local settings = (module.settings :: any)[kind] :: adornSettings;
     local bhaInst = Instance.new("BoxHandleAdornment");
-    bhaInst.Name = "bha_cham";
-    applyProps(bhaInst, module.settings.bha);
+    bhaInst.Name = name;
+    applyProps(bhaInst, settings :: any);
     bhaInst.Adornee = part;
-    bhaInst.Size = part.Size + Vector3.new(0.01, 0.01, 0.01);
+    bhaInst.Size = part.Size + Vector3.one * settings.padding;
+    bhaInst.Visible = false;
     bhaInst.Parent = part;
-    data.bha[part] = bhaInst;
+    store[part] = bhaInst;
 end;
 
-local function removeBHA(data, part)
-    local inst = data.bha[part];
+local function removeAdorn(data: entityData, kind: chamKind, part: BasePart)
+    local store = (data :: any)[kind] :: { [BasePart]: BoxHandleAdornment };
+    local inst = store[part];
     if inst then
-        data.bha[part] = nil;
+        store[part] = nil;
         inst:Destroy();
     end;
 end;
 
-local function checkInst(data, inst)
-    if not module.settings.bha.enabled then return; end;
-    if inst:IsA("BasePart") and allowed[inst.Name] then
-        addBHA(data, inst);
-    end;
-end;
-
-local function scanChar(data)
-    for _, inst in data.char:GetDescendants() do
-        checkInst(data, inst);
-    end;
-end;
-
-local function clearBHA(data)
-    for part, inst in data.bha do
+local function clearAdorns(data: entityData, kind: chamKind)
+    local store = (data :: any)[kind] :: { [BasePart]: BoxHandleAdornment };
+    for _, inst in store do
         inst:Destroy();
     end;
-    table.clear(data.bha);
+    table.clear(store);
 end;
 
-local function detach(plr)
-    local data = c_Players[plr];
+local function clearHL(data: entityData)
+    local inst = data.hl;
+    if inst then
+        data.hl = nil;
+        c_Cache.hl[inst] = nil;
+        inst:Destroy();
+    end;
+end;
+
+local function isRigPart(data: entityData, inst: Instance): boolean
+    return inst:IsA("BasePart") and inst.Parent == data.char and allowed[inst.Name] == true;
+end;
+
+local function checkInst(data: entityData, inst: Instance)
+    if not isRigPart(data, inst) then return; end;
+
+    if module.settings.bha.enabled then
+        addAdorn(data, "bha", inst :: BasePart);
+    end;
+    if module.settings.backtrack.enabled then
+        addAdorn(data, "backtrack", inst :: BasePart);
+    end;
+end;
+
+local function scanChar(data: entityData, kind: chamKind)
+    for _, inst in data.char:GetChildren() do
+        if isRigPart(data, inst) then
+            addAdorn(data, kind, inst :: BasePart);
+        end;
+    end;
+end;
+
+local function detach(name: string)
+    local data = c_Players[name];
     if not data then return; end;
 
-    c_Players[plr] = nil;
+    c_Players[name] = nil;
     for _, con in data.cons do
         con:Disconnect();
     end;
-    clearBHA(data);
+    clearAdorns(data, "bha");
+    clearAdorns(data, "backtrack");
+    clearHL(data);
 end;
 
-local function attach(plr, char)
-    detach(plr);
-    if not char then return; end;
+local function attach(char: Model)
+    detach(char.Name);
+    if char.Name == LocalPlayer.Name then return; end;
 
-    local data = { char = char; cons = {}; bha = {}; };
-    c_Players[plr] = data;
+    local data: entityData = {
+        char = char;
+        root = char:FindFirstChild("HumanoidRootPart") :: BasePart?;
+        cons = {};
+        bha = {};
+        backtrack = {};
+        hl = nil;
+        offset = Vector3.zero;
+        rewound = false;
+    };
+    c_Players[char.Name] = data;
 
     table.insert(data.cons, char.DescendantAdded:Connect(function(inst)
+        if inst.Name == "HumanoidRootPart" and inst:IsA("BasePart") then
+            data.root = inst;
+        end;
         checkInst(data, inst);
     end));
     table.insert(data.cons, char.DescendantRemoving:Connect(function(inst)
-        removeBHA(data, inst);
+        if inst == data.root then
+            data.root = nil;
+        end;
+        if inst:IsA("BasePart") then
+            removeAdorn(data, "bha", inst);
+            removeAdorn(data, "backtrack", inst);
+        end;
     end));
 
-    scanChar(data);
+    if module.settings.bha.enabled then
+        scanChar(data, "bha");
+    end;
+    if module.settings.backtrack.enabled then
+        scanChar(data, "backtrack");
+    end;
 end;
 
-local function doHL(char)
+local function inRange(data: entityData, distance: number): boolean
+    local root = data.root;
+    if not root then return false; end;
 
+    local camera = workspace.CurrentCamera;
+    if not camera then return false; end;
+
+    local offset = root.Position - camera.CFrame.Position;
+    return offset:Dot(offset) <= distance * distance;
 end;
 
-local function updateBHA()
-    if not module.settings.bha.enabled then
-        module.clear("bha");
+local function solveRewind(data: entityData)
+    local settings = module.settings.backtrack;
+    local root = data.root;
+
+    data.rewound = false;
+    data.offset = Vector3.zero;
+
+    if not root then return; end;
+
+    local offset = -root.AssemblyLinearVelocity * math.clamp(settings.tick, 0, 0.25);
+    local magnitude = offset.Magnitude;
+
+    if magnitude > settings.maxOffset then
+        offset = offset.Unit * settings.maxOffset;
+        magnitude = settings.maxOffset;
+    end;
+
+    if magnitude <= settings.minOffset then return; end;
+
+    data.offset = offset;
+    data.rewound = true;
+end;
+
+local function updateAdorns(kind: chamKind)
+    local settings = (module.settings :: any)[kind] :: adornSettings;
+
+    if not settings.enabled then
+        if c_Applied[kind] then
+            c_Applied[kind] = false;
+            module.clear(kind);
+        end;
         return;
     end;
 
-    for plr, data in c_Players do
-        scanChar(data);
-        for part, inst in data.bha do
-            if inst.Parent then
-                applyProps(inst, module.settings.bha);
-            else
-                data.bha[part] = nil;
+    if not c_Applied[kind] then
+        c_Applied[kind] = true;
+        for _, data in c_Players do
+            scanChar(data, kind);
+        end;
+    end;
+
+    local padding = Vector3.one * settings.padding;
+    local backtrack = kind == "backtrack";
+
+    for _, data in c_Players do
+        local show = inRange(data, settings.distance);
+
+        if backtrack then
+            if show then
+                solveRewind(data);
+            end;
+            show = show and data.rewound;
+        end;
+
+        local store = (data :: any)[kind] :: { [BasePart]: BoxHandleAdornment };
+
+        for part, inst in store do
+            if not inst.Parent then
+                store[part] = nil;
+                continue;
+            end;
+
+            if not show then
+                if inst.Visible then
+                    inst.Visible = false;
+                end;
+                continue;
+            end;
+
+            applyProps(inst, settings :: any);
+
+            local size = part.Size + padding;
+            if inst.Size ~= size then
+                inst.Size = size;
+            end;
+
+            if backtrack then
+                inst.CFrame = CFrame.new(part.CFrame:VectorToObjectSpace(data.offset));
+            end;
+
+            if not inst.Visible then
+                inst.Visible = true;
             end;
         end;
     end;
 end;
 
 local function updateHL()
-    if not module.settings.hl.enabled then
-        module.clear("hl");
+    local settings = module.settings.hl;
+
+    if not settings.enabled then
+        if c_Applied.hl then
+            c_Applied.hl = false;
+            module.clear("hl");
+        end;
         return;
+    end;
+
+    c_Applied.hl = true;
+
+    for _, data in c_Players do
+        if not inRange(data, settings.distance) then
+            clearHL(data);
+            continue;
+        end;
+
+        local existing = data.hl;
+
+        if existing and existing.Parent then
+            applyProps(existing, settings :: any);
+            continue;
+        end;
+
+        if existing then
+            clearHL(data);
+        end;
+
+        local inst = Instance.new("Highlight");
+        inst.Name = adornNames.hl;
+        inst.Adornee = data.char;
+        applyProps(inst, settings :: any);
+        inst.Parent = data.char;
+        data.hl = inst;
+        c_Cache.hl[inst] = inst;
     end;
 end;
 
-
-function module.update(kind: nil | "bha" | "hl")
+function module.update(kind: chamKind?)
     if not kind then
-        updateBHA();
+        updateAdorns("bha");
+        updateAdorns("backtrack");
         updateHL();
+        return;
     end;
-    if kind == "bha" then
-        updateBHA();
+    if kind == "bha" or kind == "backtrack" then
+        updateAdorns(kind);
     elseif kind == "hl" then
         updateHL();
     end;
 end;
 
-function module.clear(kind: "bha" | "hl")
-    if kind == "bha" then
+function module.clear(kind: chamKind)
+    if kind == "bha" or kind == "backtrack" then
         for _, data in c_Players do
-            clearBHA(data);
+            clearAdorns(data, kind);
         end;
         return;
     end;
 
-    for _, v in c_Cache[kind] do
+    for _, data in c_Players do
+        clearHL(data);
+    end;
+
+    for _, v in c_Cache.hl do
         v:Destroy();
     end;
-    table.clear(c_Cache[kind]);
+    table.clear(c_Cache.hl);
 end;
 
-local function hookPlayer(plr)
-    if plr == LocalPlayer then return; end;
+function module.getRewind(name: string): Vector3?
+    local data = c_Players[name];
+    if not data then return nil; end;
 
-    module.rconnection.charaddedcons[plr.Name] = plr.CharacterAdded:Connect(function(char)
-        attach(plr, char);
-    end);
-    module.rconnection.charremovingcons[plr.Name] = plr.CharacterRemoving:Connect(function()
-        detach(plr);
-    end);
+    solveRewind(data);
+    if not data.rewound then return nil; end;
 
-    if plr.Character then
-        attach(plr, plr.Character);
+    return data.offset;
+end;
+
+function module.resolve(name: string): Model?
+    local data = c_Players[name];
+    return data and data.char or nil;
+end;
+
+local function hookEntity(inst: Instance)
+    if inst:IsA("Model") then
+        attach(inst);
     end;
 end;
 
-local function unhookPlayer(plr)
-    for _, key in { "charaddedcons", "charremovingcons" } do
-        local con = module.rconnection[key][plr.Name];
-        if con then
-            con:Disconnect();
-            module.rconnection[key][plr.Name] = nil;
-        end;
-    end;
-    detach(plr);
+local function unhookEntity(inst: Instance)
+    detach(inst.Name);
 end;
 
 do
-    for _, plr in Players:GetPlayers() do
-        hookPlayer(plr);
+    for _, inst in Entities:GetChildren() do
+        hookEntity(inst);
     end;
-    module.rconnection.playerremovingcons[1] = Players.PlayerRemoving:Connect(unhookPlayer);
-    module.rconnection.playeraddedcons[1] = Players.PlayerAdded:Connect(hookPlayer);
+    module.rconnection.playeraddedcons[1] = Entities.ChildAdded:Connect(hookEntity);
+    module.rconnection.playerremovingcons[1] = Entities.ChildRemoved:Connect(unhookEntity);
 end
 
 
