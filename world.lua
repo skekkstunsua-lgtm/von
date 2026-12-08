@@ -1,30 +1,34 @@
+--!strict
+
+export type instanceTable = { [string]: Instance };
+
 local module = {
-    connections = {}; -- key : inst .. prop -> RBXScriptConnection
-    oldvalues = {}; -- key : inst .. prop -> value to restore
-    hasold = {}; -- key : inst .. prop -> boolean
-    settings = {}; -- key : inst .. prop -> settings val
-    instTable = {}; -- key : name -> Instance
+    connections = {} :: { [string]: RBXScriptConnection }; -- key : inst .. prop -> RBXScriptConnection
+    oldvalues = {} :: { [string]: any }; -- key : inst .. prop -> value to restore
+    hasold = {} :: { [string]: boolean }; -- key : inst .. prop -> boolean
+    settings = {} :: { [string]: any }; -- key : inst .. prop -> settings val
+    instTable = {} :: instanceTable; -- key : name -> Instance
 }
 
-function module.SetInstanceTable(tbl: {any})
+function module.SetInstanceTable(tbl: instanceTable)
     module.instTable = tbl;
 end;
 
-local function differs(a, b)
+local function differs(a: any, b: any): boolean
     if typeof(a) == "number" and typeof(b) == "number" then
         return math.abs(a - b) > 1e-4;
     end;
     return a ~= b;
 end;
 
-local function apply(obj, prop, k)
+local function apply(obj: Instance, prop: string, k: string)
     local t = module.settings[k];
-    if t ~= nil and differs(obj[prop], t) then
-        obj[prop] = t;
+    if t ~= nil and differs((obj :: any)[prop], t) then
+        (obj :: any)[prop] = t;
     end;
 end;
 
-local function enableConnection(inst, prop)
+local function enableConnection(inst: string, prop: string)
     local obj = module.instTable[inst];
     if not obj then
         return;
@@ -38,7 +42,7 @@ local function enableConnection(inst, prop)
     end;
 
     if not module.hasold[k] then
-        module.oldvalues[k] = obj[prop];
+        module.oldvalues[k] = (obj :: any)[prop];
         module.hasold[k] = true;
     end;
 
@@ -48,7 +52,7 @@ local function enableConnection(inst, prop)
     apply(obj, prop, k);
 end;
 
-local function disableConnection(inst, prop)
+local function disableConnection(inst: string, prop: string)
     local obj = module.instTable[inst];
     if not obj then
         return;
@@ -64,7 +68,7 @@ local function disableConnection(inst, prop)
 
     if module.hasold[k] then
         pcall(function()
-            obj[prop] = module.oldvalues[k];
+            (obj :: any)[prop] = module.oldvalues[k];
         end);
         module.oldvalues[k] = nil;
         module.hasold[k] = nil;
