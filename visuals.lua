@@ -23,6 +23,20 @@ export type backtrackSettings = {
     minOffset: number,
 };
 
+export type predictionSettings = {
+    enabled: boolean,
+    Color3: Color3,
+    Transparency: number,
+    AlwaysOnTop: boolean,
+    Shading: Enum.AdornShading,
+    padding: number,
+    distance: number,
+    time: number,
+    useReceiveAge: boolean,
+    maxOffset: number,
+    minOffset: number,
+};
+
 export type highlightSettings = {
     enabled: boolean,
     FillColor: Color3,
@@ -33,7 +47,12 @@ export type highlightSettings = {
     distance: number,
 };
 
-export type chamKind = "bha" | "backtrack" | "hl";
+export type chamKind = "bha" | "backtrack" | "prediction" | "hl";
+
+type offsetState = {
+    offset: Vector3,
+    valid: boolean,
+};
 
 type entityData = {
     char: Model,
@@ -41,9 +60,9 @@ type entityData = {
     cons: { RBXScriptConnection },
     bha: { [BasePart]: BoxHandleAdornment },
     backtrack: { [BasePart]: BoxHandleAdornment },
+    prediction: { [BasePart]: BoxHandleAdornment },
     hl: Highlight?,
-    offset: Vector3,
-    rewound: boolean,
+    offsets: { [string]: offsetState },
 };
 
 type connectionBag = { [any]: RBXScriptConnection };
@@ -78,6 +97,19 @@ local module = {
             maxOffset = 7;
             minOffset = 0.01;
         } :: backtrackSettings;
+        prediction = {
+            enabled = false;
+            Color3 = Color3.fromRGB(126, 255, 162);
+            Transparency = 0.35;
+            AlwaysOnTop = true;
+            Shading = Enum.AdornShading.XRayShaded;
+            padding = 0.01;
+            distance = 500;
+            time = 0;
+            useReceiveAge = false;
+            maxOffset = 25;
+            minOffset = 0.01;
+        } :: predictionSettings;
         hl = {
             enabled = false;
             FillColor = Color3.fromRGB(126, 192, 255);
@@ -115,6 +147,7 @@ local c_Players: { [string]: entityData } = {};
 local c_Applied: { [string]: boolean } = {
     bha = false;
     backtrack = false;
+    prediction = false;
     hl = false;
 };
 
@@ -123,6 +156,8 @@ local notProps: { [string]: boolean } = {
     padding = true;
     distance = true;
     tick = true;
+    time = true;
+    useReceiveAge = true;
     maxOffset = true;
     minOffset = true;
 };
@@ -144,7 +179,13 @@ module.shadingSupported = not notProps.Shading;
 local adornNames: { [string]: string } = {
     bha = "bha_cham";
     backtrack = "bt_cham";
+    prediction = "pd_cham";
     hl = "hl_cham";
+};
+
+local offsetKinds: { [string]: boolean } = {
+    backtrack = true;
+    prediction = true;
 };
 
 local function applyProps(inst: Instance, props: { [string]: any })
@@ -156,7 +197,7 @@ local function applyProps(inst: Instance, props: { [string]: any })
     end;
 end;
 
-local function addAdorn(data: entityData, kind: chamKind, part: BasePart)
+local function addAdorn(data: entityData, kind: string, part: BasePart)
     local store = (data :: any)[kind] :: { [BasePart]: BoxHandleAdornment };
     if store[part] then return; end;
 
@@ -175,7 +216,7 @@ local function addAdorn(data: entityData, kind: chamKind, part: BasePart)
     store[part] = bhaInst;
 end;
 
-local function removeAdorn(data: entityData, kind: chamKind, part: BasePart)
+local function removeAdorn(data: entityData, kind: string, part: BasePart)
     local store = (data :: any)[kind] :: { [BasePart]: BoxHandleAdornment };
     local inst = store[part];
     if inst then
@@ -184,7 +225,7 @@ local function removeAdorn(data: entityData, kind: chamKind, part: BasePart)
     end;
 end;
 
-local function clearAdorns(data: entityData, kind: chamKind)
+local function clearAdorns(data: entityData, kind: string)
     local store = (data :: any)[kind] :: { [BasePart]: BoxHandleAdornment };
     for _, inst in store do
         inst:Destroy();
@@ -205,18 +246,19 @@ local function isRigPart(data: entityData, inst: Instance): boolean
     return inst:IsA("BasePart") and inst.Parent == data.char and allowed[inst.Name] == true;
 end;
 
+local adornKinds: { string } = { "bha", "backtrack", "prediction" };
+
 local function checkInst(data: entityData, inst: Instance)
     if not isRigPart(data, inst) then return; end;
 
-    if module.settings.bha.enabled then
-        addAdorn(data, "bha", inst :: BasePart);
-    end;
-    if module.settings.backtrack.enabled then
-        addAdorn(data, "backtrack", inst :: BasePart);
+    for _, kind in adornKinds do
+        if ((module.settings :: any)[kind] :: adornSettings).enabled then
+            addAdorn(data, kind, inst :: BasePart);
+        end;
     end;
 end;
 
-local function scanChar(data: entityData, kind: chamKind)
+local function scanChar(data: entityData, kind: string)
     for _, inst in data.char:GetChildren() do
         if isRigPart(data, inst) then
             addAdorn(data, kind, inst :: BasePart);
@@ -232,8 +274,9 @@ local function detach(name: string)
     for _, con in data.cons do
         con:Disconnect();
     end;
-    clearAdorns(data, "bha");
-    clearAdorns(data, "backtrack");
+    for _, kind in adornKinds do
+        clearAdorns(data, kind);
+    end;
     clearHL(data);
 end;
 
@@ -247,9 +290,12 @@ local function attach(char: Model)
         cons = {};
         bha = {};
         backtrack = {};
+        prediction = {};
         hl = nil;
-        offset = Vector3.zero;
-        rewound = false;
+        offsets = {
+            backtrack = { offset = Vector3.zero; valid = false; };
+            prediction = { offset = Vector3.zero; valid = false; };
+        };
     };
     c_Players[char.Name] = data;
 
@@ -264,16 +310,16 @@ local function attach(char: Model)
             data.root = nil;
         end;
         if inst:IsA("BasePart") then
-            removeAdorn(data, "bha", inst);
-            removeAdorn(data, "backtrack", inst);
+            for _, kind in adornKinds do
+                removeAdorn(data, kind, inst);
+            end;
         end;
     end));
 
-    if module.settings.bha.enabled then
-        scanChar(data, "bha");
-    end;
-    if module.settings.backtrack.enabled then
-        scanChar(data, "backtrack");
+    for _, kind in adornKinds do
+        if ((module.settings :: any)[kind] :: adornSettings).enabled then
+            scanChar(data, kind);
+        end;
     end;
 end;
 
@@ -288,36 +334,61 @@ local function inRange(data: entityData, distance: number): boolean
     return offset:Dot(offset) <= distance * distance;
 end;
 
-local function solveRewind(data: entityData)
-    local settings = module.settings.backtrack;
+local function solveOffset(data: entityData, kind: string): offsetState
+    local state = data.offsets[kind];
     local root = data.root;
 
-    data.rewound = false;
-    data.offset = Vector3.zero;
+    state.valid = false;
+    state.offset = Vector3.zero;
 
-    if not root then return; end;
+    if not root then return state; end;
 
-    local offset = -root.AssemblyLinearVelocity * math.clamp(settings.tick, 0, 0.25);
-    local magnitude = offset.Magnitude;
+    local velocity = root.AssemblyLinearVelocity;
+    local offset: Vector3;
+    local limit: number;
+    local floor: number;
 
-    if magnitude > settings.maxOffset then
-        offset = offset.Unit * settings.maxOffset;
-        magnitude = settings.maxOffset;
+    if kind == "prediction" then
+        local settings = module.settings.prediction;
+        local span = settings.time;
+
+        if settings.useReceiveAge then
+            span += root.ReceiveAge;
+        end;
+
+        offset = velocity * math.max(span, 0);
+        limit = settings.maxOffset;
+        floor = settings.minOffset;
+    else
+        local settings = module.settings.backtrack;
+
+        offset = -velocity * math.clamp(settings.tick, 0, 0.25);
+        limit = settings.maxOffset;
+        floor = settings.minOffset;
     end;
 
-    if magnitude <= settings.minOffset then return; end;
+    local magnitude = offset.Magnitude;
 
-    data.offset = offset;
-    data.rewound = true;
+    if magnitude > limit then
+        offset = offset.Unit * limit;
+        magnitude = limit;
+    end;
+
+    if magnitude <= floor then return state; end;
+
+    state.offset = offset;
+    state.valid = true;
+
+    return state;
 end;
 
-local function updateAdorns(kind: chamKind)
+local function updateAdorns(kind: string)
     local settings = (module.settings :: any)[kind] :: adornSettings;
 
     if not settings.enabled then
         if c_Applied[kind] then
             c_Applied[kind] = false;
-            module.clear(kind);
+            module.clear(kind :: chamKind);
         end;
         return;
     end;
@@ -330,16 +401,20 @@ local function updateAdorns(kind: chamKind)
     end;
 
     local padding = Vector3.one * settings.padding;
-    local backtrack = kind == "backtrack";
+    local offsetKind = offsetKinds[kind] == true;
 
     for _, data in c_Players do
         local show = inRange(data, settings.distance);
+        local offset = Vector3.zero;
 
-        if backtrack then
+        if offsetKind then
             if show then
-                solveRewind(data);
+                local state = solveOffset(data, kind);
+                show = state.valid;
+                offset = state.offset;
+            else
+                show = false;
             end;
-            show = show and data.rewound;
         end;
 
         local store = (data :: any)[kind] :: { [BasePart]: BoxHandleAdornment };
@@ -364,8 +439,8 @@ local function updateAdorns(kind: chamKind)
                 inst.Size = size;
             end;
 
-            if backtrack then
-                inst.CFrame = CFrame.new(part.CFrame:VectorToObjectSpace(data.offset));
+            if offsetKind then
+                inst.CFrame = CFrame.new(part.CFrame:VectorToObjectSpace(offset));
             end;
 
             if not inst.Visible then
@@ -417,20 +492,21 @@ end;
 
 function module.update(kind: chamKind?)
     if not kind then
-        updateAdorns("bha");
-        updateAdorns("backtrack");
+        for _, v in adornKinds do
+            updateAdorns(v);
+        end;
         updateHL();
         return;
     end;
-    if kind == "bha" or kind == "backtrack" then
-        updateAdorns(kind);
-    elseif kind == "hl" then
+    if kind == "hl" then
         updateHL();
+    else
+        updateAdorns(kind);
     end;
 end;
 
 function module.clear(kind: chamKind)
-    if kind == "bha" or kind == "backtrack" then
+    if kind ~= "hl" then
         for _, data in c_Players do
             clearAdorns(data, kind);
         end;
@@ -447,14 +523,22 @@ function module.clear(kind: chamKind)
     table.clear(c_Cache.hl);
 end;
 
-function module.getRewind(name: string): Vector3?
+local function readOffset(name: string, kind: chamKind): Vector3?
     local data = c_Players[name];
     if not data then return nil; end;
 
-    solveRewind(data);
-    if not data.rewound then return nil; end;
+    local state = solveOffset(data, kind);
+    if not state.valid then return nil; end;
 
-    return data.offset;
+    return state.offset;
+end;
+
+function module.getRewind(name: string): Vector3?
+    return readOffset(name, "backtrack");
+end;
+
+function module.getPrediction(name: string): Vector3?
+    return readOffset(name, "prediction");
 end;
 
 function module.resolve(name: string): Model?
