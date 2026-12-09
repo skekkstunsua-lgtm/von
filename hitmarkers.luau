@@ -1,3 +1,4 @@
+
 --!strict
 
 export type markerSettings = {
@@ -15,7 +16,7 @@ export type markerSettings = {
 type entry = {
     attachment: Attachment,
     gui: BillboardGui,
-    marker: TextLabel,
+    marker: ImageLabel,
     number: TextLabel,
     origin: Vector3,
     born: number,
@@ -44,6 +45,35 @@ local c_Limit = 48;
 
 local anchor = workspace.Terrain;
 
+local function LoadFont(): Font
+    local Folder = "Vergil/Assets"
+    local TtfPath = Folder .. "/ProggyClean.ttf"
+    local JsonPath = Folder .. "/ProggyClean.json"
+
+    if not isfolder("Vergil") then
+        makefolder("Vergil")
+    end
+
+    if not isfolder(Folder) then
+        makefolder(Folder)
+    end
+
+    if not isfile(TtfPath) then
+        writefile(TtfPath, game:HttpGet("https://github.com/bluescan/proggyfonts/raw/master/ProggyOriginal/ProggyClean.ttf"))
+    end
+
+    writefile(JsonPath, game:GetService("HttpService"):JSONEncode({
+        name = "ProggyClean",
+        faces = {
+            { name = "Regular", weight = 400, style = "normal", assetId = getcustomasset(TtfPath) },
+        },
+    }))
+
+    return Font.new(getcustomasset(JsonPath), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+end
+
+local font: Font = LoadFont();
+
 local function build(): entry
     local attachment = Instance.new("Attachment");
     attachment.Name = "hm_anchor";
@@ -55,30 +85,33 @@ local function build(): entry
     gui.Adornee = attachment;
     gui.AlwaysOnTop = true;
     gui.LightInfluence = 0;
-    gui.Size = UDim2.fromOffset(140, 36);
+    gui.Size = UDim2.fromOffset(140, 40);
     gui.Enabled = false;
     gui.Parent = attachment;
 
-    local marker = Instance.new("TextLabel");
+    local marker = Instance.new("ImageLabel");
     marker.Name = "hm_marker";
     marker.BackgroundTransparency = 1;
-    marker.Size = UDim2.new(1, 0, 0, 16);
-    marker.Position = UDim2.fromOffset(0, 0);
-    marker.Font = Enum.Font.GothamBold;
-    marker.Text = "x";
-    marker.TextSize = 16;
-    marker.TextStrokeTransparency = 0;
+    marker.AnchorPoint = Vector2.new(0.5, 0.5);
+    marker.Position = UDim2.new(0.5, 0, 0.5, -8);
+    marker.Size = UDim2.fromOffset(24, 24);
+    marker.Image = "rbxassetid://9563789443";
+    marker.ImageColor3 = Color3.new(1, 1, 1);
+    marker.ImageTransparency = 0;
+    marker.ScaleType = Enum.ScaleType.Fit;
     marker.Parent = gui;
 
     local number = Instance.new("TextLabel");
     number.Name = "hm_number";
     number.BackgroundTransparency = 1;
+    number.AnchorPoint = Vector2.new(0.5, 0);
     number.Size = UDim2.new(1, 0, 0, 20);
-    number.Position = UDim2.new(0, 0, 0, 16);
-    number.Font = Enum.Font.GothamBold;
+    number.Position = UDim2.new(0.5, 0, 0.5, 7);
+    number.FontFace = font;
     number.Text = "";
     number.TextSize = 18;
     number.TextStrokeTransparency = 0;
+    number.TextXAlignment = Enum.TextXAlignment.Center;
     number.Parent = gui;
 
     return {
@@ -146,10 +179,9 @@ function module.show(position: Vector3, text: string?, headshot: boolean)
     item.attachment.WorldPosition = position;
 
     item.marker.Visible = settings.marker;
-    item.marker.TextColor3 = tint;
-    item.marker.TextSize = settings.size;
-    item.marker.TextTransparency = 0;
-    item.marker.TextStrokeTransparency = 0;
+    item.marker.ImageColor3 = tint;
+    item.marker.ImageTransparency = 0;
+    item.marker.Size = UDim2.fromOffset(settings.size + 6, settings.size + 6);
 
     item.number.Visible = settings.numbers and text ~= nil;
     item.number.Text = text or "";
@@ -158,7 +190,7 @@ function module.show(position: Vector3, text: string?, headshot: boolean)
     item.number.TextTransparency = 0;
     item.number.TextStrokeTransparency = 0;
 
-    item.gui.Size = UDim2.fromOffset(140, settings.size * 2 + 4);
+    item.gui.Size = UDim2.fromOffset(140, settings.size * 2 + 12);
     item.gui.MaxDistance = settings.distance;
     item.gui.Enabled = true;
 
@@ -206,8 +238,7 @@ local function step()
         local fade = alpha * alpha;
 
         item.attachment.WorldPosition = item.origin + Vector3.yAxis * (settings.rise * alpha);
-        item.marker.TextTransparency = fade;
-        item.marker.TextStrokeTransparency = fade;
+        item.marker.ImageTransparency = fade;
         item.number.TextTransparency = fade;
         item.number.TextStrokeTransparency = fade;
     end;
