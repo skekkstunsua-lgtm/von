@@ -1779,10 +1779,10 @@ Library.CreateKeybind = function(Self, Data)
         if Keybind.Picking or Keybind.Value == "None" or GameProcessed then
             return
         end
-
-        if Data.Toggle and not Data.Toggle.Value then
+        -- fuck whoever wrote this fuckass library :pray:
+        --[[if Data.Toggle and not Data.Toggle.Value then
             return
-        end
+        end]]
 
         if Matches(Input) then
             if Keybind.Mode == "Toggle" then
