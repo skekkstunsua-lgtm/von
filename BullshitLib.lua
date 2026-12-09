@@ -1631,17 +1631,32 @@ Library.CreateKeybind = function(Self, Data)
 
     function Keybind:SetMode()
         WriteFlag()
-        SafeCall(Data.Callback, Keybind.Toggled)
+        if not Data.Toggle then
+            SafeCall(Data.Callback, Keybind.Toggled)
+        end
         Update()
     end
 
     function Keybind:Press(Bool)
-        if Keybind.Mode == "Toggle" then
-            Keybind.Toggled = not Keybind.Toggled
-        elseif Keybind.Mode == "Hold" then
-            Keybind.Toggled = Bool
-        elseif Keybind.Mode == "Always" then
-            Keybind.Toggled = true
+        local Toggle = Data.Toggle
+
+        if Toggle then
+            if Keybind.Mode == "Toggle" then
+                Toggle:Set(not Toggle.Value)
+            elseif Keybind.Mode == "Hold" then
+                Toggle:Set(Bool and true or false)
+            elseif Keybind.Mode == "Always" then
+                Toggle:Set(true)
+            end
+            Keybind.Toggled = Toggle.Value
+        else
+            if Keybind.Mode == "Toggle" then
+                Keybind.Toggled = not Keybind.Toggled
+            elseif Keybind.Mode == "Hold" then
+                Keybind.Toggled = Bool
+            elseif Keybind.Mode == "Always" then
+                Keybind.Toggled = true
+            end
         end
 
         WriteFlag()
@@ -1753,7 +1768,7 @@ Library.CreateKeybind = function(Self, Data)
 
             ApplyKey(Key)
             WriteFlag()
-            SafeCall(Data.Callback, Keybind.Toggled)
+            --SafeCall(Data.Callback, Keybind.Toggled)
             Update()
 
             task.defer(function()
