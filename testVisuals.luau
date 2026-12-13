@@ -126,7 +126,7 @@ local module = {
 };
 if game.PlaceId == 87257407887054 then
     module.settings.gameName = "armo";
-elseif game.PlaceId == 333 then
+elseif game.PlaceId == 122789100578830 then
     module.settings.gameName = "infected lands";
 end;
 
