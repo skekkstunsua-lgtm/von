@@ -200,7 +200,7 @@ local Entities
 if gameName == "armo" then
     Entities = workspace :: Instance
 elseif gameName == "infected lands" then
-    Entities = workspace:WaitForChild("Players") :: Instance
+    Entities = workspace:WaitForChild("Players") or workspace
 end
 
 local notProps: { [string]: boolean } = {
