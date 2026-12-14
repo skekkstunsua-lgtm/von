@@ -97,9 +97,10 @@ function Environment.CheckExecutor()
     end 
 end 
 
+local oldFunc = filtergc
 function Environment.filtergc(Type, Filters, First, ...)
-    if type(filtergc) == 'function' then 
-        return filtergc(Type, Filters, First, ...)
+    if type(oldFunc) == 'function' then 
+        return oldFunc(Type, Filters, First, ...)
     end 
 
     local Returned = {}
