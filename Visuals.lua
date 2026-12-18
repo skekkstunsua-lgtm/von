@@ -197,11 +197,11 @@ end
 module.Chams.allowedparts = allowed
 
 local Entities
-if gameName == "armo" then
-    Entities = workspace :: Instance
-elseif gameName == "infected lands" then
+if gameName == "infected lands" then
     Entities = workspace:WaitForChild("Players") or workspace
-end
+else 
+    Entities = workspace :: Instance
+end 
 
 local notProps: { [string]: boolean } = {
     enabled = true;
