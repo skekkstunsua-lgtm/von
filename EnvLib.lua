@@ -2,6 +2,8 @@ local Environment = {}
 
 repeat task.wait() until game and game.Players and game.Players.LocalPlayer 
 
+local UserInputService = game:GetService('UserInputService')
+
 local ExecFunctions = {
     hookfunction;
     restorefunction;
@@ -90,6 +92,14 @@ function Environment.Kick(...)
 end 
 
 function Environment.CheckExecutor()
+    local IsMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and not UserInputService.MouseEnabled 
+
+    if IsMobile then 
+        Environment.Kick("Mobile is not spuported.")
+        
+        return 
+    end 
+
     for i, v in next, ExecFunctions do 
         if type(v) ~= 'function' then 
             Environment.Kick("Shit executor")
@@ -97,10 +107,9 @@ function Environment.CheckExecutor()
     end 
 end 
 
-local oldFunc = filtergc
 function Environment.filtergc(Type, Filters, First, ...)
-    if type(oldFunc) == 'function' then 
-        return oldFunc(Type, Filters, First, ...)
+    if type(filtergc) == 'function' then 
+        return filtergc(Type, Filters, First, ...)
     end 
 
     local Returned = {}
