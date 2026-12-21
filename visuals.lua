@@ -51,7 +51,7 @@ export type highlightSettings = {
 
 export type chamKind = "bha" | "backtrack" | "prediction" | "hl";
 
-export type gameName = "armo" | "infected lands" | "undefined";
+export type gameName = "armo" | "infected lands" | "vast" | "undefined";
 
 export type markerSettings = {
     enabled: boolean,
@@ -180,6 +180,8 @@ if game.PlaceId == 87257407887054 then
     gameName = "armo"
 elseif game.PlaceId == 122789100578830 then
     gameName = "infected lands"
+elseif game.GameId == 10777902230 then
+    gameName = "vast"
 end
 module.Chams.settings.gameName = gameName
 
@@ -201,6 +203,10 @@ if gameName == "armo" then
     Entities = workspace :: Instance
 elseif gameName == "infected lands" then
     Entities = workspace:WaitForChild("Players") or workspace
+elseif gameName == "vast" then
+    Entities = workspace :: Instance
+else
+    Entities = workspace :: Instance
 end
 
 local notProps: { [string]: boolean } = {
